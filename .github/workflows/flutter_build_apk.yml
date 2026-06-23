@@ -1,0 +1,71 @@
+name: Flutter Build APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      jobId:
+        description: 'ID dari Job Build'
+        required: true
+      callbackUrl:
+        description: 'URL Callback Server VPS untuk mengirim balik file APK'
+        required: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      # 1. Checkout repository GitHub
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      # 2. Setup Java Environment (Wajib untuk Gradle/Android)
+      - name: Setup Java JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '17'
+
+      # 3. Setup Flutter Environment
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.22.x'
+          channel: 'stable'
+          cache: true
+
+      # 4. Ekstrak project Flutter (.zip) dari bot
+      - name: Extract Project Zip
+        run: |
+          echo "Mengekstrak file project..."
+          if [ -f "project.zip" ]; then
+            unzip -o project.zip -d project_dir
+          else
+            echo "Error: project.zip tidak ditemukan di repository!"
+            exit 1
+          fi
+
+      # 5. Ambil dependencies Flutter
+      - name: Install Dependencies
+        run: |
+          cd project_dir
+          flutter pub get
+
+      # 6. Proses Build APK Release (Gak pakai split-per-abi biar jadi 1 file universal)
+      - name: Build APK Release
+        run: |
+          cd project_dir
+          flutter build apk --release
+
+      # 7. Kirim balik file APK yang berhasil di-build ke VPS kamu
+      - name: Send APK Back to VPS Server
+        run: |
+          APK_PATH=$(find project_dir/build/app/outputs/flutter-apk/ -name "app-release.apk" | head -n 1)
+          
+          if [ -z "$APK_PATH" ]; then
+            echo "Error: File app-release.apk tidak ditemukan!"
+            exit 1
+          fi
+          
+          echo "Mengirim file APK balik ke server..."
+          curl -X POST -F "file=@$APK_PATH" -F "jobId=${{ github.event.inputs.jobId }}" "${{ github.event.inputs.callbackUrl }}"
